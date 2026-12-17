@@ -1,0 +1,2092 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TinyAir Maps</title>
+  <meta name="theme-color" content="#1a73e8" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <style>
+    :root {
+      --g-blue: #1a73e8;
+      --g-blue-dk: #1557b0;
+      --g-green: #1e8e3e;
+      --g-amber: #f9ab00;
+      --g-red: #d93025;
+      --g-purple: #7627bb;
+      --card: #ffffff;
+      --txt: #202124;
+      --mut: #5f6368;
+      --line: #e8eaed;
+      --shadow: 0 2px 6px rgba(60,64,67,.28), 0 1px 2px rgba(60,64,67,.16);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--txt);
+      background: #e5e3df;
+    }
+    #map { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; }
+
+    .top-float {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      left: 10px;
+      right: 10px;
+      z-index: 1000;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 540px;
+      margin: 0 auto;
+    }
+    .search-pill {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--card);
+      border-radius: 28px;
+      padding: 8px 12px 8px 14px;
+      box-shadow: var(--shadow);
+    }
+    .g-pin { width: 18px; height: 18px; flex: none; fill: var(--g-red); }
+    .search-pill input {
+      flex: 1;
+      border: 0;
+      outline: none;
+      font-size: 15px;
+      color: var(--txt);
+      background: transparent;
+      min-width: 0;
+    }
+    .search-pill input::placeholder { color: var(--mut); }
+    .btn-go {
+      border: 0;
+      background: var(--g-blue);
+      color: #fff;
+      font-weight: 600;
+      font-size: 13px;
+      padding: 7px 13px;
+      border-radius: 20px;
+      cursor: pointer;
+    }
+    .btn-go:active { background: var(--g-blue-dk); }
+
+    .chip-row {
+      pointer-events: auto;
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .chip-row::-webkit-scrollbar { display: none; }
+    .chip {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--card);
+      color: var(--txt);
+      border: 0;
+      border-radius: 20px;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+    }
+    .chip.incognito-on {
+      background: #202124;
+      color: #ffffff;
+    }
+    .chip.layer-on {
+      background: #e8f0fe;
+      color: var(--g-blue-dk);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa0a6; }
+    .dot.ok { background: var(--g-green); }
+    .dot.warn { background: var(--g-amber); }
+    .dot.bad { background: var(--g-red); }
+
+    .results-box {
+      pointer-events: auto;
+      background: var(--card);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      display: none;
+    }
+    .res-item {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .res-item:last-child { border-bottom: 0; }
+    .res-sub { display: block; font-size: 11.5px; color: var(--mut); margin-top: 2px; }
+
+    .warn-banner {
+      pointer-events: auto;
+      display: none;
+      background: #fce8e6;
+      border: 1px solid #f6aea9;
+      color: #a50e0e;
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.35;
+      box-shadow: var(--shadow);
+    }
+    .warn-banner.clean {
+      background: #e6f4ea;
+      border-color: #a8dab5;
+      color: #137333;
+    }
+    .warn-title { font-weight: 700; display: block; margin-bottom: 2px; }
+
+    .fab-col {
+      position: fixed;
+      right: 12px;
+      bottom: 175px;
+      z-index: 950;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .fab {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 0;
+      background: var(--card);
+      color: var(--txt);
+      box-shadow: var(--shadow);
+      font-size: 18px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .bottom-card {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: max(10px, env(safe-area-inset-bottom));
+      z-index: 1000;
+      max-width: 540px;
+      margin: 0 auto;
+      background: var(--card);
+      border-radius: 20px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .sensor-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      text-align: center;
+    }
+    .s-box {
+      background: #f8f9fa;
+      border-radius: 12px;
+      padding: 7px 6px;
+    }
+    .s-lbl { font-size: 11px; color: var(--mut); display: block; }
+    .s-val { font-size: 16px; font-weight: 700; margin-top: 2px; display: block; }
+    .s-unit { font-size: 10.5px; font-weight: 500; color: var(--mut); }
+
+    .route-bar {
+      display: none;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .route-info { min-width: 0; flex: 1; }
+    .route-name {
+      font-weight: 700;
+      font-size: 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .route-meta { font-size: 12px; color: var(--mut); margin-top: 2px; }
+    .route-actions { display: flex; gap: 6px; flex: none; }
+    .btn-sm {
+      border: 0;
+      border-radius: 18px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-send { background: var(--g-green); color: #fff; }
+    .btn-blue { background: var(--g-blue); color: #fff; }
+    .btn-stop { background: #f1f3f4; color: var(--txt); }
+
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(32,33,36,.55);
+      z-index: 2000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .modal {
+      background: var(--card);
+      width: 100%;
+      max-width: 460px;
+      max-height: 88dvh;
+      overflow-y: auto;
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .modal h3 { margin: 0 0 6px; font-size: 17px; }
+    .modal h4 { margin: 14px 0 6px; font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+    .modal p { margin: 0 0 10px; font-size: 12.5px; color: var(--mut); line-height: 1.4; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+    .field-row { display: flex; gap: 6px; align-items: center; }
+    .field input, .field textarea, .field select {
+      width: 100%;
+      border: 1px solid #dadce0;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .dev-list {
+      border: 1px solid #dadce0;
+      border-radius: 12px;
+      padding: 6px;
+      margin-top: 8px;
+      max-height: 170px;
+      overflow-y: auto;
+      background: #f8f9fa;
+    }
+    .dev-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .dev-item:last-child { border-bottom: 0; }
+    .dev-item input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--g-green); flex: none; }
+    .dev-meta { display: block; font-size: 11px; color: var(--mut); }
+    .modal-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+
+    /* ===== Werte-Dashboard (App-Ansicht) ===== */
+    .dash {
+      position: fixed;
+      inset: 0;
+      z-index: 1500;
+      background: #f1f3f4;
+      display: none;
+      flex-direction: column;
+    }
+    .dash.open { display: flex; }
+    .dash-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      background: #fff;
+      box-shadow: var(--shadow);
+    }
+    .dash-title { font-weight: 700; font-size: 17px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .conn {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 12px;
+      background: #fce8e6;
+      color: #a50e0e;
+      white-space: nowrap;
+    }
+    .conn.live { background: #e6f4ea; color: #137333; }
+    .head-actions { display: flex; gap: 6px; }
+    .icon-btn {
+      border: 0;
+      background: #f1f3f4;
+      min-width: 36px;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 18px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--txt);
+    }
+    .dash-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 12px calc(28px + env(safe-area-inset-bottom));
+      width: 100%;
+      max-width: 640px;
+      margin: 0 auto;
+    }
+    .hero {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #fff;
+      border-radius: 20px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      margin-bottom: 10px;
+    }
+    .hero.ok { background: #e6f4ea; }
+    .hero.warn { background: #fef7e0; }
+    .hero.bad { background: #fce8e6; }
+    .hero-svg { width: 84px; height: 84px; flex: none; animation: bob 2.4s ease-in-out infinite; }
+    .hero-svg svg { width: 100%; height: 100%; display: block; }
+    @keyframes bob { 50% { transform: translateY(-5px) rotate(2deg); } }
+    .hero-title { font-size: 19px; font-weight: 800; line-height: 1.2; }
+    .hero-sub { font-size: 13px; color: var(--mut); margin-top: 4px; line-height: 1.35; }
+
+    .adv {
+      display: flex;
+      gap: 10px;
+      background: #fff;
+      border-left: 5px solid var(--g-amber);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      box-shadow: var(--shadow);
+    }
+    .adv.bad { border-left-color: var(--g-red); }
+    .adv-ico { font-size: 22px; line-height: 1.1; }
+    .adv-title { font-weight: 700; font-size: 14px; }
+    .adv-text { font-size: 12.5px; color: var(--mut); margin-top: 2px; line-height: 1.35; }
+
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .m-card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: var(--shadow);
+      border-top: 4px solid #dadce0;
+      --c: #9aa0a6;
+      min-width: 0;
+    }
+    .m-card.ok { border-top-color: var(--g-green); --c: var(--g-green); }
+    .m-card.warn { border-top-color: var(--g-amber); --c: var(--g-amber); }
+    .m-card.bad { border-top-color: var(--g-red); --c: var(--g-red); }
+    .m-card.stale .m-val, .m-card.stale canvas { opacity: .45; }
+    .m-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .m-label { font-size: 12px; font-weight: 600; color: var(--mut); }
+    .m-chip { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 10px; background: #f1f3f4; color: var(--mut); white-space: nowrap; }
+    .m-card.ok .m-chip { background: #e6f4ea; color: #137333; }
+    .m-card.warn .m-chip { background: #fef7e0; color: #b06000; }
+    .m-card.bad .m-chip { background: #fce8e6; color: #a50e0e; }
+    .m-val { font-size: 30px; font-weight: 800; margin: 6px 0 2px; letter-spacing: -.5px; }
+    .m-unit { font-size: 12px; font-weight: 500; color: var(--mut); margin-left: 4px; letter-spacing: 0; }
+    .m-bar { height: 6px; background: #e8eaed; border-radius: 3px; overflow: hidden; margin: 8px 0 6px; }
+    .m-bar i { display: block; height: 100%; width: 0; background: var(--c); transition: width .5s; }
+    .spark { width: 100%; height: 38px; display: block; }
+    .spark-lbl { font-size: 10px; color: #9aa0a6; margin-top: 2px; }
+
+    .d-card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+      margin-bottom: 10px;
+    }
+    .d-card h4 { margin: 0 0 8px; font-size: 14px; }
+    .pur { display: flex; align-items: center; gap: 14px; }
+    .fan { width: 44px; height: 44px; flex: none; }
+    .fan svg { width: 100%; height: 100%; }
+    .fan.spin svg { animation: spin var(--spd, 2s) linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .pur-mode { font-size: 22px; font-weight: 800; }
+    .pur-sub { font-size: 12px; color: var(--mut); }
+
+    .pick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .pick button {
+      border: 2px solid transparent;
+      background: #f8f9fa;
+      border-radius: 12px;
+      padding: 4px 2px 2px;
+      cursor: pointer;
+      font-size: 9.5px;
+      font-weight: 600;
+      color: var(--mut);
+    }
+    .pick button.sel { border-color: var(--g-blue); background: #e8f0fe; color: var(--g-blue-dk); }
+    .pick svg { width: 100%; height: 44px; display: block; }
+    .hint { font-size: 11.5px; color: var(--mut); line-height: 1.4; margin-top: 8px; }
+
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
+    .row:last-of-type { border-bottom: 0; }
+    .row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--g-blue); flex: none; }
+    .row select { border: 1px solid #dadce0; border-radius: 8px; padding: 5px 8px; font-size: 13px; background: #fff; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="top-float">
+    <div class="search-pill">
+      <svg class="g-pin" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 010-5 2.5 2.5 0 010 5z"/></svg>
+      <input id="searchInput" type="text" placeholder="Ziel suchen oder auf Karte tippen..." autocomplete="off" />
+      <button id="searchBtn" class="btn-go">Los</button>
+    </div>
+
+    <div class="chip-row">
+      <button id="dashBtn" class="chip"><span id="dashDot" class="dot"></span>📊 Werte</button>
+      <button id="bleBtn" class="chip"><span id="bleDot" class="dot"></span><span id="bleTxt">Verbinden</span></button>
+      <button id="incognitoBtn" class="chip">👁️ Öffentlich</button>
+      <button id="aqiLayerBtn" class="chip">🌍 AQI-Karte</button>
+      <button id="cloudBtn" class="chip"><span id="cloudDot" class="dot warn"></span><span id="cloudTxt">Cloud lädt...</span></button>
+      <button id="profileBtn" class="chip">🚶 Zu Fuß</button>
+      <button id="setupBtn" class="chip">⚙️ Setup</button>
+    </div>
+
+    <div id="resultsBox" class="results-box"></div>
+    <div id="warnBanner" class="warn-banner"></div>
+  </div>
+
+  <div class="fab-col">
+    <button id="locateBtn" class="fab" title="Mein Standort">📍</button>
+    <button id="legendBtn" class="fab" title="Grenzwerte">ℹ️</button>
+  </div>
+
+  <div class="bottom-card">
+    <div class="sensor-grid">
+      <div class="s-box">
+        <span class="s-lbl">Feinstaub PM2.5</span>
+        <span class="s-val" id="valPm">-- <span class="s-unit">µg/m³</span></span>
+      </div>
+      <div class="s-box">
+        <span class="s-lbl">Raum / Luft CO2</span>
+        <span class="s-val" id="valCo2">-- <span class="s-unit">ppm</span></span>
+      </div>
+      <div class="s-box">
+        <span class="s-lbl">24h-Messpunkte</span>
+        <span class="s-val" id="valPts">0 <span class="s-unit">aktiv</span></span>
+      </div>
+    </div>
+
+    <div id="routeBar" class="route-bar">
+      <div class="route-info">
+        <div id="routeName" class="route-name">Ziel</div>
+        <div id="routeMeta" class="route-meta">--</div>
+      </div>
+      <div class="route-actions">
+        <button id="resendBtn" class="btn-sm btn-send">An ESP32</button>
+        <button id="clearRouteBtn" class="btn-sm btn-stop">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Werte-Dashboard -->
+  <div id="dash" class="dash">
+    <div class="dash-head">
+      <div class="dash-title">TinyAir <span id="dashConn" class="conn">getrennt</span></div>
+      <div class="head-actions">
+        <button id="dashBle" class="icon-btn">🔗 Verbinden</button>
+        <button id="dashClose" class="icon-btn">✕</button>
+      </div>
+    </div>
+    <div class="dash-body" id="dashBody">
+      <div id="hero" class="hero">
+        <div id="heroSvg" class="hero-svg"></div>
+        <div>
+          <div id="heroTitle" class="hero-title">Noch nicht verbunden</div>
+          <div id="heroSub" class="hero-sub">Tippe auf „Verbinden“, um deinen TinyAir zu koppeln.</div>
+        </div>
+      </div>
+      <div id="adviceList"></div>
+      <div class="grid" id="metricGrid"></div>
+
+      <div class="d-card">
+        <h4>Luftreiniger</h4>
+        <div class="pur">
+          <div id="fan" class="fan"></div>
+          <div>
+            <div id="purMode" class="pur-mode">--</div>
+            <div id="purSub" class="pur-sub">Keine Daten</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-card">
+        <h4>Dein Duston</h4>
+        <div id="wesenPick" class="pick"></div>
+        <div class="hint">Das Wesen auf dem Display wechselt sofort. Du erreichst die Auswahl am Gerät auch über die letzte Seite („Wesen“, langer Druck).</div>
+      </div>
+
+      <div class="d-card">
+        <h4>Erinnerungen &amp; Hinweise</h4>
+        <label class="row"><span>Benachrichtigungen aktiv</span><input id="nOn" type="checkbox" /></label>
+        <div id="nStatus" class="hint" style="margin:2px 0 6px;"></div>
+        <label class="row"><span>🌬️ Lüften (CO2)</span><input id="nCo2" type="checkbox" /></label>
+        <label class="row"><span>CO2-Schwelle für „Lüften“</span>
+          <select id="nCo2Thr">
+            <option value="800">ab 800 ppm</option>
+            <option value="1000">ab 1000 ppm</option>
+            <option value="1200">ab 1200 ppm</option>
+            <option value="1400">ab 1400 ppm</option>
+          </select>
+        </label>
+        <label class="row"><span>😷 Feinstaub hoch</span><input id="nPm" type="checkbox" /></label>
+        <label class="row"><span>💧 Luftfeuchte (zu trocken / feucht)</span><input id="nHum" type="checkbox" /></label>
+        <label class="row"><span>🌡️ Temperatur (zu warm / kühl)</span><input id="nTemp" type="checkbox" /></label>
+        <label class="row"><span>🌙 Ruhezeit 22–7 Uhr</span><input id="nQuiet" type="checkbox" /></label>
+        <label class="row"><span>📱 Bildschirm anlassen</span><input id="nWake" type="checkbox" /></label>
+        <div class="btn-row">
+          <button id="nTest" class="btn-sm btn-blue">Test-Hinweis senden</button>
+          <button id="installBtn" class="btn-sm btn-send" style="display:none;">📲 Als App installieren</button>
+        </div>
+        <div class="hint">Hinweise kommen, solange die App geöffnet (auch im Hintergrund) und mit dem TinyAir verbunden ist. „Bildschirm anlassen“ hält die Verbindung stabil.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Setup Modal -->
+  <div id="setupModal" class="modal-bg">
+    <div class="modal">
+      <h3>Privatsphäre &amp; Safe Space</h3>
+      <p>Im <b>Safe Space</b> (z. B. Zuhause) werden deine Messwerte nicht in die öffentliche Cloud hochgeladen, sondern bleiben nur privat auf deinem Gerät sichtbar.</p>
+
+      <div class="field">
+        <label>Safe Space Standort &amp; Schutzradius</label>
+        <div class="field-row">
+          <button id="setSafeHereBtn" type="button" class="btn-sm btn-blue" style="flex:1;">📍 Aktuellen Ort setzen</button>
+          <select id="safeRadiusInput" style="width:115px;">
+            <option value="0">Aus</option>
+            <option value="150">150 m</option>
+            <option value="250" selected>250 m</option>
+            <option value="500">500 m</option>
+          </select>
+        </div>
+        <div id="safeSpaceInfo" style="font-size:11.5px;color:var(--mut);margin-top:5px;">Kein Safe Space aktiv.</div>
+      </div>
+
+      <h4>Globale Luftqualitäts-Basiskarte (WAQI / AQICN)</h4>
+      <p>Zeigt weltweite Luftqualitäts-Farben (wie IQAir) als Basis unter deinen eigenen Messpunkten. Kostenloser Token unter <b>aqicn.org/data-platform/token</b>.</p>
+      <div class="field">
+        <label>WAQI API-Token</label>
+        <input id="waqiInput" type="text" placeholder="Dein WAQI-Token (optional)" />
+      </div>
+
+      <h4>Mein Luftreiniger (Govee)</h4>
+      <div class="field">
+        <label>Govee API-Key</label>
+        <div class="field-row">
+          <input id="goveeKeyInput" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+          <button id="fetchGoveeBtn" type="button" class="btn-sm btn-blue" style="flex:none;">Geräte laden</button>
+        </div>
+      </div>
+      <div id="goveeStatus" style="font-size:12px;color:var(--mut);margin-bottom:4px;"></div>
+      <div id="goveeDevList" class="dev-list" style="display:none;"></div>
+
+      <h4>24h-Cloud &amp; Alternativrouten</h4>
+      <div class="field">
+        <label>OpenRouteService API-Key (optional, für Smog-Umleitung)</label>
+        <input id="orsInput" type="text" placeholder="5b3ce3597851110001cf6248..." />
+      </div>
+      <div class="field">
+        <label>Firebase Config (bereits aktiv)</label>
+        <textarea id="fbInput" rows="3"></textarea>
+      </div>
+
+      <div class="modal-btns">
+        <button id="closeModalBtn" class="btn-sm btn-stop">Abbrechen</button>
+        <button id="saveModalBtn" class="btn-sm btn-send">Speichern &amp; an ESP32</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const HARDCODED_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyDb0V9oO8bKUX-7PXlpay6yIJy3JNp0tZc",
+      authDomain: "tinyair-maps.firebaseapp.com",
+      projectId: "tinyair-maps",
+      storageBucket: "tinyair-maps.firebasestorage.app",
+      messagingSenderId: "42299092392",
+      appId: "1:42299092392:web:58bf82285888bc5c0d019d",
+      measurementId: "G-0X3M5JWFE5"
+    };
+    const HARDCODED_ORS_KEY = "";
+    const HARDCODED_WAQI_TOKEN = "";
+
+    const PM_WARN = 13, PM_HIGH = 35;
+    const CO2_WARN = 1001, CO2_HIGH = 1400;
+    const TTL_MS = 24 * 60 * 60 * 1000;
+
+    const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    const CHAR_RX_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+    const CHAR_TX_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+
+    let userLat = 53.3672, userLon = 9.9823, userHeading = null, hasGps = false;
+    let livePm25 = null, liveCo2 = null, liveTemp = null, liveHum = null;
+    let bleDevice = null, rxChar = null, txChar = null, bleRxBuf = "";
+    let bleConnecting = false, manualDisconnect = false, reconnectTimer = null;
+    let bleWriteQueue = Promise.resolve();
+    let lastGpsSent = 0, lastCloudUpload = 0, lastUploadLat = 0, lastUploadLon = 0;
+    let travelMode = "foot";
+    let fsApi = null, db = null;
+    let activeReadings = new Map();
+    let currentDestination = null;
+    let activeRouteCoords = [];
+    let map = null, communityLayer = null, routeLayer = null, userMarker = null;
+    let waqiTileLayer = null, safeZoneCircle = null;
+
+    let incognitoMode = localStorage.getItem("tinyair_incognito") === "1";
+    let aqiLayerEnabled = localStorage.getItem("tinyair_aqi_on") === "1";
+    let safeSpace = loadSafeSpace();
+    let tempSafeCoords = null;
+    let loadedGoveeDevices = [];
+
+    function loadSafeSpace() {
+      try {
+        return JSON.parse(localStorage.getItem("tinyair_safespace") || "null");
+      } catch {
+        return null;
+      }
+    }
+
+    function isInsideSafeSpace(lat, lon) {
+      if (!safeSpace || !safeSpace.radius || safeSpace.radius <= 0) return false;
+      return haversineMeters(lat, lon, safeSpace.lat, safeSpace.lon) <= safeSpace.radius;
+    }
+
+    function getWaqiToken() {
+      return (HARDCODED_WAQI_TOKEN || localStorage.getItem("tinyair_waqi_token") || "").trim();
+    }
+
+    function showBanner(title, text, isClean = false) {
+      const b = document.getElementById("warnBanner");
+      b.className = isClean ? "warn-banner clean" : "warn-banner";
+      b.innerHTML = `<span class="warn-title">${title}</span>${text}`;
+      b.style.display = "block";
+    }
+
+    function setBleUi(state, text) {
+      document.getElementById("bleDot").className = state ? `dot ${state}` : "dot";
+      document.getElementById("bleTxt").textContent = text;
+    }
+
+    function updatePrivacyUi() {
+      const incBtn = document.getElementById("incognitoBtn");
+      if (incognitoMode) {
+        incBtn.className = "chip incognito-on";
+        incBtn.textContent = "🕵️ Inkognito";
+      } else if (hasGps && isInsideSafeSpace(userLat, userLon)) {
+        incBtn.className = "chip incognito-on";
+        incBtn.textContent = "🛡️ Safe Space";
+      } else {
+        incBtn.className = "chip";
+        incBtn.textContent = "👁️ Öffentlich";
+      }
+    }
+
+    function updateAqiBaseLayer() {
+      const btn = document.getElementById("aqiLayerBtn");
+      const token = getWaqiToken();
+      if (waqiTileLayer && map) {
+        map.removeLayer(waqiTileLayer);
+        waqiTileLayer = null;
+      }
+      if (aqiLayerEnabled && token && map) {
+        waqiTileLayer = L.tileLayer(
+          `https://tiles.aqicn.org/tiles/usepa-aqi/{z}/{x}/{y}.png?token=${encodeURIComponent(token)}`,
+          { opacity: 0.55, maxZoom: 18, attribution: "AQI &copy; WAQI / AQICN" }
+        ).addTo(map);
+        btn.className = "chip layer-on";
+      } else {
+        btn.className = "chip";
+      }
+    }
+
+    function renderSafeSpaceCircle() {
+      if (!map) return;
+      if (safeZoneCircle) {
+        map.removeLayer(safeZoneCircle);
+        safeZoneCircle = null;
+      }
+      if (safeSpace && safeSpace.radius > 0) {
+        safeZoneCircle = L.circle([safeSpace.lat, safeSpace.lon], {
+          radius: safeSpace.radius,
+          color: "#7627bb",
+          weight: 1.5,
+          dashArray: "5,5",
+          fillColor: "#7627bb",
+          fillOpacity: 0.08
+        }).addTo(map).bindPopup(`<b>Safe Space (${safeSpace.radius} m)</b><br>Hier werden keine Daten öffentlich geteilt.`);
+      }
+    }
+
+    function loadSavedGoveeState() {
+      try {
+        const key = localStorage.getItem("tinyair_govee_key") || "";
+        const devs = JSON.parse(localStorage.getItem("tinyair_govee_devs") || "[]");
+        return { key, devs };
+      } catch {
+        return { key: "", devs: [] };
+      }
+    }
+
+    function renderGoveeDeviceList() {
+      const listEl = document.getElementById("goveeDevList");
+      if (!loadedGoveeDevices.length) {
+        listEl.style.display = "none";
+        return;
+      }
+      listEl.style.display = "block";
+      listEl.innerHTML = "";
+      loadedGoveeDevices.forEach((d, idx) => {
+        const row = document.createElement("label");
+        row.className = "dev-item";
+        row.innerHTML = `
+          <input type="checkbox" ${d.selected ? "checked" : ""} />
+          <div>
+            <b>${d.deviceName || "Govee Gerät"}</b>
+            <span class="dev-meta">Modell: ${d.sku} · ID: ${d.device}</span>
+          </div>
+        `;
+        row.querySelector("input").onchange = (e) => {
+          loadedGoveeDevices[idx].selected = e.target.checked;
+        };
+        listEl.appendChild(row);
+      });
+    }
+
+    async function fetchGoveeDevicesFromApi() {
+      const key = document.getElementById("goveeKeyInput").value.trim();
+      const statusEl = document.getElementById("goveeStatus");
+      if (!key) {
+        statusEl.textContent = "Bitte zuerst deinen Govee API-Key eingeben.";
+        return;
+      }
+      statusEl.textContent = "Suche Govee-Geräte...";
+
+      try {
+        const res = await fetch("https://openapi.api.govee.com/router/api/v1/user/devices", {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+            "Govee-API-Key": key
+          }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status} (API-Key prüfen)`);
+        const json = await res.json();
+        const rawList = Array.isArray(json.data) ? json.data : [];
+
+        if (!rawList.length) {
+          statusEl.textContent = "Keine Geräte in diesem Govee-Konto gefunden.";
+          return;
+        }
+
+        const prev = loadSavedGoveeState().devs;
+        const prevSelectedIds = new Set(prev.filter(p => p.selected).map(p => p.device));
+
+        loadedGoveeDevices = rawList.map((item) => {
+          const isPurifier = String(item.type || "").includes("air_purifier") ||
+                             String(item.sku || "").startsWith("H712");
+          return {
+            device: item.device,
+            sku: item.sku,
+            deviceName: item.deviceName || item.sku,
+            selected: prevSelectedIds.size > 0 ? prevSelectedIds.has(item.device) : isPurifier
+          };
+        });
+
+        statusEl.textContent = `${loadedGoveeDevices.length} Gerät(e) gefunden – wähle deine Luftreiniger aus:`;
+        renderGoveeDeviceList();
+      } catch (e) {
+        statusEl.textContent = "Abruf fehlgeschlagen: " + e.message;
+      }
+    }
+
+    async function syncGoveeConfigToEsp() {
+      if (!rxChar) return false;
+      const { key, devs } = loadSavedGoveeState();
+      if (!key) return false;
+      const selected = devs.filter(d => d.selected).slice(0, 6);
+      const packed = selected.map(d => `${d.device}@${d.sku}`).join(";");
+      await sendBleLine(`P:${key}|${packed}\n`);
+      return true;
+    }
+
+    function initMap() {
+      if (typeof L === "undefined") {
+        showBanner("Kartenbibliothek blockiert", "Bitte VPN oder Werbeblocker für diese Seite deaktivieren und neu laden.");
+        return;
+      }
+      map = L.map("map", { zoomControl: false }).setView([userLat, userLon], 15);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap"
+      }).addTo(map);
+
+      updateAqiBaseLayer();
+      renderSafeSpaceCircle();
+
+      communityLayer = L.layerGroup().addTo(map);
+      routeLayer = L.layerGroup().addTo(map);
+      userMarker = L.circleMarker([userLat, userLon], {
+        radius: 8, color: "#fff", weight: 2.5, fillColor: "#1a73e8", fillOpacity: 1
+      }).addTo(map).bindPopup("Dein Standort");
+
+      map.on("click", (e) => {
+        document.getElementById("resultsBox").style.display = "none";
+        planRoute({
+          lat: e.latlng.lat,
+          lon: e.latlng.lng,
+          name: `Kartenpunkt (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`
+        }, true);
+      });
+    }
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function pointToSegmentMeters(pLat, pLon, aLat, aLon, bLat, bLon) {
+      const cosLat = Math.cos(pLat * Math.PI / 180);
+      const px = pLon * 111320 * cosLat, py = pLat * 110540;
+      const ax = aLon * 111320 * cosLat, ay = aLat * 110540;
+      const bx = bLon * 111320 * cosLat, by = bLat * 110540;
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    }
+
+    function classifyAir(pm25, co2) {
+      const pm = Number(pm25) || 0;
+      const c2 = Number(co2) || 0;
+      if (pm >= PM_HIGH || c2 > CO2_HIGH) return { level: "high", color: "#d93025", label: "Hohe Belastung" };
+      if (pm >= PM_WARN || c2 >= CO2_WARN) return { level: "warn", color: "#f9ab00", label: "Erhöhte Werte" };
+      return { level: "good", color: "#1e8e3e", label: "Gute Luft" };
+    }
+
+    function formatAge(ts) {
+      const mins = Math.max(0, Math.round((Date.now() - ts) / 60000));
+      if (mins < 1) return "gerade eben";
+      if (mins < 60) return `vor ${mins} Min.`;
+      const hrs = Math.floor(mins / 60);
+      return `vor ${hrs} Std. ${mins % 60} Min.`;
+    }
+
+    function getSavedFirebaseConfig() {
+      try {
+        const raw = localStorage.getItem("tinyair_fb_cfg");
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return HARDCODED_FIREBASE_CONFIG;
+    }
+
+    function getOrsKey() {
+      return (HARDCODED_ORS_KEY || localStorage.getItem("tinyair_ors_key") || "").trim();
+    }
+
+    function loadLocalCache() {
+      try {
+        const raw = JSON.parse(localStorage.getItem("tinyair_local_pts") || "[]");
+        const cutoff = Date.now() - TTL_MS;
+        raw.filter(p => p.ts > cutoff).forEach(p => activeReadings.set(p.id, p));
+      } catch {}
+      renderCommunityPoints();
+    }
+
+    function saveLocalCache() {
+      const cutoff = Date.now() - TTL_MS;
+      const arr = Array.from(activeReadings.values()).filter(p => p.ts > cutoff);
+      localStorage.setItem("tinyair_local_pts", JSON.stringify(arr.slice(-300)));
+    }
+
+    async function initCloud() {
+      loadLocalCache();
+      const cfg = getSavedFirebaseConfig();
+      const cloudDot = document.getElementById("cloudDot");
+      const cloudTxt = document.getElementById("cloudTxt");
+
+      if (!cfg || !cfg.projectId) {
+        cloudDot.className = "dot warn";
+        cloudTxt.textContent = "Cloud: Lokal";
+        return;
+      }
+
+      try {
+        let appMod, storeMod;
+        try {
+          appMod = await import("https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js");
+          storeMod = await import("https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js");
+        } catch {
+          appMod = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js");
+          storeMod = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js");
+        }
+
+        const app = appMod.initializeApp(cfg);
+        db = storeMod.getFirestore(app);
+        fsApi = storeMod;
+
+        const q = storeMod.query(
+          storeMod.collection(db, "air_readings"),
+          storeMod.where("expireAt", ">", storeMod.Timestamp.now())
+        );
+
+        storeMod.onSnapshot(q, (snap) => {
+          cloudDot.className = "dot ok";
+          cloudTxt.textContent = "24h-Cloud: Live";
+          const cutoff = Date.now() - TTL_MS;
+          const privatePts = Array.from(activeReadings.values()).filter(p => p.privateOnly && p.ts > cutoff);
+          activeReadings.clear();
+          snap.forEach((d) => {
+            const data = d.data();
+            if (data.ts && data.ts > cutoff) {
+              activeReadings.set(d.id, { id: d.id, ...data, privateOnly: false });
+            }
+          });
+          privatePts.forEach(p => activeReadings.set(p.id, p));
+          saveLocalCache();
+          renderCommunityPoints();
+          if (currentDestination) planRoute(currentDestination, false);
+        }, (err) => {
+          cloudDot.className = "dot bad";
+          cloudTxt.textContent = "Cloud: Blockiert";
+          showBanner("Firestore-Zugriff blockiert", "Prüfe in Firebase unter Firestore → Regeln, ob Lesen/Schreiben erlaubt ist (" + err.code + ").");
+        });
+      } catch (e) {
+        cloudDot.className = "dot warn";
+        cloudTxt.textContent = "Cloud: Offline";
+      }
+    }
+
+    setInterval(() => {
+      const cutoff = Date.now() - TTL_MS;
+      let removed = false;
+      for (const [id, p] of activeReadings.entries()) {
+        if (p.ts <= cutoff) {
+          activeReadings.delete(id);
+          removed = true;
+        }
+      }
+      if (removed) {
+        saveLocalCache();
+        renderCommunityPoints();
+      }
+    }, 30000);
+
+    function renderCommunityPoints() {
+      const cutoff = Date.now() - TTL_MS;
+      let count = 0;
+      if (communityLayer) communityLayer.clearLayers();
+
+      activeReadings.forEach((p) => {
+        if (!p.ts || p.ts <= cutoff) return;
+        count++;
+        if (!communityLayer) return;
+        const info = classifyAir(p.pm25, p.co2);
+        const radius = info.level === "high" ? 11 : (info.level === "warn" ? 9 : 7);
+
+        const circle = L.circleMarker([p.lat, p.lon], {
+          radius,
+          color: p.privateOnly ? "#202124" : "#ffffff",
+          weight: 2,
+          dashArray: p.privateOnly ? "3,2" : null,
+          fillColor: info.color,
+          fillOpacity: 0.88
+        });
+
+        const restStd = Math.max(1, Math.ceil((p.ts + TTL_MS - Date.now()) / 3600000));
+        const privBadge = p.privateOnly ? " · 🔒 Privat" : "";
+        circle.bindPopup(
+          `<b>${info.label}${privBadge}</b><br>` +
+          `PM2.5: <b>${p.pm25 ?? "--"} µg/m³</b><br>` +
+          `CO2: <b>${p.co2 ?? "--"} ppm</b><br>` +
+          `${p.t != null ? `Temp: ${p.t}°C · Luftf.: ${p.h ?? "--"}%<br>` : ""}` +
+          `<small>Erfasst ${formatAge(p.ts)} (noch ~${restStd} Std. sichtbar)</small>`
+        );
+        circle.addTo(communityLayer);
+      });
+
+      document.getElementById("valPts").innerHTML = `${count} <span class="s-unit">aktiv</span>`;
+    }
+
+    async function maybeRecordMeasurement() {
+      if (!rxChar || !hasGps) return;
+      if (livePm25 === null && liveCo2 === null) return;
+
+      const now = Date.now();
+      const moved = haversineMeters(lastUploadLat, lastUploadLon, userLat, userLon);
+      if (now - lastCloudUpload < 25000 && moved < 20) return;
+
+      lastCloudUpload = now;
+      lastUploadLat = userLat;
+      lastUploadLon = userLon;
+
+      const isPrivate = incognitoMode || isInsideSafeSpace(userLat, userLon);
+      const cellLat = Math.round(userLat * 5000);
+      const cellLon = Math.round(userLon * 5000);
+      const docId = `${isPrivate ? "priv" : "cell"}_${cellLat}_${cellLon}`;
+
+      const entry = {
+        id: docId,
+        lat: Number(userLat.toFixed(6)),
+        lon: Number(userLon.toFixed(6)),
+        pm25: Number(livePm25) || 0,
+        co2: Number(liveCo2) || 0,
+        t: liveTemp != null ? Number(liveTemp) : null,
+        h: liveHum != null ? Number(liveHum) : null,
+        ts: now,
+        privateOnly: isPrivate
+      };
+
+      activeReadings.set(docId, entry);
+      saveLocalCache();
+      renderCommunityPoints();
+
+      // Im Inkognito-Modus oder im Safe Space KEIN Upload in die oeffentliche Cloud
+      if (!isPrivate && db && fsApi) {
+        try {
+          const { privateOnly, ...publicData } = entry;
+          await fsApi.setDoc(fsApi.doc(db, "air_readings", docId), {
+            ...publicData,
+            expireAt: fsApi.Timestamp.fromMillis(now + TTL_MS)
+          });
+        } catch (e) {
+          console.warn("Cloud-Upload:", e);
+        }
+      }
+    }
+
+    function sendBleLine(line) {
+      if (!rxChar) return Promise.resolve();
+      const data = new TextEncoder().encode(line);
+      bleWriteQueue = bleWriteQueue.then(async () => {
+        if (!rxChar) return;
+        for (let i = 0; i < data.length; i += 20) {
+          const chunk = data.slice(i, i + 20);
+          if (rxChar.properties.writeWithoutResponse) {
+            await rxChar.writeValueWithoutResponse(chunk);
+          } else {
+            await rxChar.writeValue(chunk);
+          }
+        }
+      }).catch((e) => console.warn("BLE Write:", e));
+      return bleWriteQueue;
+    }
+
+    function onBleDisconnected() {
+      rxChar = null;
+      txChar = null;
+      if (manualDisconnect) {
+        setBleUi("", "Verbinden");
+        refreshConnUi();
+        return;
+      }
+      setBleUi("warn", "Verbinde...");
+      refreshConnUi();
+      scheduleReconnect();
+    }
+
+    function scheduleReconnect(attempt = 1) {
+      if (reconnectTimer || manualDisconnect || !bleDevice || attempt > 15) {
+        if (attempt > 15) setBleUi("bad", "Getrennt");
+        return;
+      }
+      reconnectTimer = setTimeout(async () => {
+        reconnectTimer = null;
+        if (rxChar || manualDisconnect || !bleDevice) return;
+        const ok = await connectToDevice(bleDevice, true);
+        if (!ok) scheduleReconnect(attempt + 1);
+      }, 2000);
+    }
+
+    async function connectToDevice(device, silent = false) {
+      if (bleConnecting) return false;
+      bleConnecting = true;
+      manualDisconnect = false;
+      if (!silent) setBleUi("warn", "Verbinde...");
+
+      try {
+        if (!device._tinyListenerAttached) {
+          device.addEventListener("gattserverdisconnected", onBleDisconnected);
+          device._tinyListenerAttached = true;
+        }
+        bleDevice = device;
+
+        const server = device.gatt.connected ? device.gatt : await device.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        rxChar = await service.getCharacteristic(CHAR_RX_UUID);
+        txChar = await service.getCharacteristic(CHAR_TX_UUID);
+
+        await txChar.startNotifications();
+        if (!txChar._tinyNotifyAttached) {
+          txChar.addEventListener("characteristicvaluechanged", (ev) => {
+            bleRxBuf += new TextDecoder().decode(ev.target.value);
+            let nl;
+            while ((nl = bleRxBuf.indexOf("\n")) >= 0) {
+              const line = bleRxBuf.slice(0, nl).trim();
+              bleRxBuf = bleRxBuf.slice(nl + 1);
+              if (line.startsWith("{")) handleEspTelemetry(line);
+            }
+          });
+          txChar._tinyNotifyAttached = true;
+        }
+
+        setBleUi("ok", "Verbunden");
+        refreshConnUi();
+        await syncGoveeConfigToEsp();
+
+        if (hasGps) {
+          const hd = userHeading != null ? `,${Math.round(userHeading)}` : "";
+          await sendBleLine(`G:${userLat.toFixed(6)},${userLon.toFixed(6)}${hd}\n`);
+        }
+        if (activeRouteCoords.length > 0 && currentDestination) {
+          await sendRouteToEsp(currentDestination.name, activeRouteCoords);
+        }
+        return true;
+      } catch (e) {
+        rxChar = null;
+        txChar = null;
+        if (!silent) setBleUi("", "Verbinden");
+        return false;
+      } finally {
+        bleConnecting = false;
+      }
+    }
+
+    async function tryAutoConnectKnownDevice() {
+      if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return false;
+      try {
+        const devices = await navigator.bluetooth.getDevices();
+        const tiny = devices.find(d => d.name && d.name.startsWith("TinyAir"));
+        if (tiny) {
+          setBleUi("warn", "Suche TinyAir...");
+          const ok = await connectToDevice(tiny, true);
+          if (!ok) setBleUi("", "Verbinden");
+          return ok;
+        }
+      } catch {}
+      return false;
+    }
+
+    async function handleBleButtonClick() {
+      if (!navigator.bluetooth) {
+        alert("Dein Browser unterstützt kein Web Bluetooth. Bitte öffne die Seite in Google Chrome.");
+        return;
+      }
+
+      if (rxChar && bleDevice && bleDevice.gatt.connected) {
+        manualDisconnect = true;
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        bleDevice.gatt.disconnect();
+        rxChar = null;
+        txChar = null;
+        setBleUi("", "Verbinden");
+        refreshConnUi();
+        return;
+      }
+
+      if (bleDevice) {
+        const ok = await connectToDevice(bleDevice, false);
+        if (ok) return;
+      } else {
+        const ok = await tryAutoConnectKnownDevice();
+        if (ok) return;
+      }
+
+      try {
+        const picked = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: "TinyAir" }],
+          optionalServices: [SERVICE_UUID]
+        });
+        await connectToDevice(picked, false);
+      } catch (e) {
+        setBleUi("", "Verbinden");
+      }
+    }
+
+    window.addEventListener("pagehide", () => {
+      saveHist();
+      manualDisconnect = true;
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        try { bleDevice.gatt.disconnect(); } catch {}
+      }
+    });
+
+    function handleEspTelemetry(jsonStr) {
+      try {
+        const d = JSON.parse(jsonStr);
+        if (typeof d.pm25 === "number") {
+          livePm25 = d.pm25;
+          document.getElementById("valPm").innerHTML = `${livePm25} <span class="s-unit">µg/m³</span>`;
+        }
+        if (typeof d.co2 === "number") {
+          liveCo2 = d.co2;
+          document.getElementById("valCo2").innerHTML = `${liveCo2} <span class="s-unit">ppm</span>`;
+        }
+        if (typeof d.t === "number") liveTemp = d.t;
+        if (typeof d.h === "number") liveHum = d.h;
+        onTelemetry(d);
+        maybeRecordMeasurement();
+      } catch {}
+    }
+
+    async function sendRouteToEsp(name, latLngList) {
+      if (!rxChar || !latLngList || latLngList.length === 0) return;
+      const step = Math.max(1, Math.ceil(latLngList.length / 22));
+      const sampled = [];
+      for (let i = 0; i < latLngList.length; i += step) sampled.push(latLngList[i]);
+      const last = latLngList[latLngList.length - 1];
+      if (sampled[sampled.length - 1] !== last) sampled.push(last);
+
+      const cleanName = name.replace(/[|;\r\n]/g, " ").slice(0, 48);
+      const ptsStr = sampled.map(p => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(";");
+      await sendBleLine(`R:${cleanName}|${ptsStr}\n`);
+    }
+
+    function getHotspotsAlongRoute(coords) {
+      const cutoff = Date.now() - TTL_MS;
+      const hits = [];
+      activeReadings.forEach((p) => {
+        if (!p.ts || p.ts <= cutoff) return;
+        if (classifyAir(p.pm25, p.co2).level !== "high") return;
+        for (let i = 0; i < coords.length - 1; i++) {
+          if (pointToSegmentMeters(p.lat, p.lon, coords[i][0], coords[i][1], coords[i + 1][0], coords[i + 1][1]) <= 65) {
+            hits.push(p);
+            break;
+          }
+        }
+      });
+      return hits;
+    }
+
+    function buildAvoidMultiPolygon(hotspots) {
+      const dLat = 0.00032, dLon = 0.00052;
+      return {
+        type: "MultiPolygon",
+        coordinates: hotspots.map((h) => [[
+          [h.lon - dLon, h.lat - dLat],
+          [h.lon + dLon, h.lat - dLat],
+          [h.lon + dLon, h.lat + dLat],
+          [h.lon - dLon, h.lat + dLat],
+          [h.lon - dLon, h.lat - dLat]
+        ]])
+      };
+    }
+
+    async function fetchStandardRoute(startLat, startLon, endLat, endLon) {
+      const prof = travelMode === "bike" ? "bike" : "foot";
+      const url = `https://router.project-osrm.org/route/v1/${prof}/${startLon},${startLat};${endLon},${endLat}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!data.routes || !data.routes[0]) throw new Error("Keine Route gefunden");
+      const r = data.routes[0];
+      return {
+        coords: r.geometry.coordinates.map(c => [c[1], c[0]]),
+        distance: r.distance,
+        duration: r.duration
+      };
+    }
+
+    async function fetchOrsCleanRoute(startLat, startLon, endLat, endLon, hotspots, orsKey) {
+      const prof = travelMode === "bike" ? "cycling-regular" : "foot-walking";
+      const res = await fetch(`https://api.openrouteservice.org/v2/directions/${prof}/geojson`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": orsKey },
+        body: JSON.stringify({
+          coordinates: [[startLon, startLat], [endLon, endLat]],
+          options: { avoid_polygons: buildAvoidMultiPolygon(hotspots) }
+        })
+      });
+      if (!res.ok) throw new Error("ORS Umfahrung nicht verfügbar");
+      const data = await res.json();
+      const feat = data.features[0];
+      return {
+        coords: feat.geometry.coordinates.map(c => [c[1], c[0]]),
+        distance: feat.properties.summary.distance,
+        duration: feat.properties.summary.duration
+      };
+    }
+
+    async function planRoute(dest, sendToEsp = true) {
+      currentDestination = dest;
+      if (routeLayer) routeLayer.clearLayers();
+      document.getElementById("warnBanner").style.display = "none";
+
+      try {
+        const baseRoute = await fetchStandardRoute(userLat, userLon, dest.lat, dest.lon);
+        const hits = getHotspotsAlongRoute(baseRoute.coords);
+        let chosenRoute = baseRoute;
+
+        if (hits.length > 0) {
+          const maxPm = Math.max(...hits.map(h => h.pm25 || 0));
+          const maxCo2 = Math.max(...hits.map(h => h.co2 || 0));
+          const orsKey = getOrsKey();
+
+          if (orsKey) {
+            try {
+              const altRoute = await fetchOrsCleanRoute(userLat, userLon, dest.lat, dest.lon, hits, orsKey);
+              if (routeLayer) L.polyline(baseRoute.coords, { color: "#d93025", weight: 4, dashArray: "6,8", opacity: 0.75 }).addTo(routeLayer);
+              chosenRoute = altRoute;
+              showBanner("✓ Saubere Alternativroute aktiv", `Belastete Zone (PM2.5: ${maxPm} µg/m³, CO2: ${maxCo2} ppm) wird umfahren.`, true);
+            } catch {
+              showBanner("⚠️ Luftwarnung auf der Route", `Hotspot voraus (PM2.5: ${maxPm} µg/m³, CO2: ${maxCo2} ppm).`);
+            }
+          } else {
+            showBanner("⚠️ Luftwarnung auf der Route", `Hotspot voraus (PM2.5: ${maxPm} µg/m³, CO2: ${maxCo2} ppm).`);
+          }
+        }
+
+        if (map && routeLayer) {
+          const lineColor = hits.length > 0 && chosenRoute === baseRoute ? "#d93025" : "#1e8e3e";
+          const poly = L.polyline(chosenRoute.coords, { color: lineColor, weight: 6, opacity: 0.9 }).addTo(routeLayer);
+          L.marker([dest.lat, dest.lon]).addTo(routeLayer).bindPopup(`<b>${dest.name}</b>`);
+          map.fitBounds(poly.getBounds(), { padding: [70, 70] });
+        }
+
+        activeRouteCoords = chosenRoute.coords;
+        const km = chosenRoute.distance >= 1000
+          ? `${(chosenRoute.distance / 1000).toFixed(1)} km`
+          : `${Math.round(chosenRoute.distance)} m`;
+        const mins = Math.max(1, Math.round(chosenRoute.duration / 60));
+
+        document.getElementById("routeName").textContent = dest.name;
+        document.getElementById("routeMeta").textContent = `${km} · ca. ${mins} Min. (${travelMode === "bike" ? "Rad" : "Zu Fuß"})`;
+        document.getElementById("routeBar").style.display = "flex";
+
+        if (sendToEsp && rxChar) {
+          await sendRouteToEsp(dest.name, activeRouteCoords);
+        }
+      } catch (e) {
+        alert("Route konnte nicht berechnet werden: " + e.message);
+      }
+    }
+
+    async function searchPlaces() {
+      const q = document.getElementById("searchInput").value.trim();
+      const box = document.getElementById("resultsBox");
+      if (!q) return;
+
+      box.innerHTML = `<div class="res-item">Suche läuft...</div>`;
+      box.style.display = "block";
+
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=de&q=${encodeURIComponent(q)}`;
+        const res = await fetch(url, { headers: { "Accept-Language": "de" } });
+        const list = await res.json();
+        if (!list.length) {
+          box.innerHTML = `<div class="res-item">Kein Treffer gefunden.</div>`;
+          return;
+        }
+        box.innerHTML = "";
+        list.forEach((item) => {
+          const parts = item.display_name.split(",");
+          const title = parts[0].trim();
+          const sub = parts.slice(1, 3).join(",").trim();
+          const div = document.createElement("div");
+          div.className = "res-item";
+          div.innerHTML = `<b>${title}</b><span class="res-sub">${sub}</span>`;
+          div.onclick = () => {
+            box.style.display = "none";
+            document.getElementById("searchInput").value = title;
+            planRoute({ lat: parseFloat(item.lat), lon: parseFloat(item.lon), name: title }, true);
+          };
+          box.appendChild(div);
+        });
+      } catch {
+        box.innerHTML = `<div class="res-item">Suchfehler – bitte erneut versuchen.</div>`;
+      }
+    }
+
+    if ("geolocation" in navigator) {
+      navigator.geolocation.watchPosition((pos) => {
+        const firstFix = !hasGps;
+        userLat = pos.coords.latitude;
+        userLon = pos.coords.longitude;
+        if (typeof pos.coords.heading === "number" && !Number.isNaN(pos.coords.heading)) {
+          userHeading = pos.coords.heading;
+        }
+        hasGps = true;
+        updatePrivacyUi();
+        if (userMarker) userMarker.setLatLng([userLat, userLon]);
+        if (firstFix && map) map.setView([userLat, userLon], 16);
+
+        maybeRecordMeasurement();
+
+        const now = Date.now();
+        if (rxChar && now - lastGpsSent >= 1500) {
+          lastGpsSent = now;
+          const hd = userHeading != null ? `,${Math.round(userHeading)}` : "";
+          sendBleLine(`G:${userLat.toFixed(6)},${userLon.toFixed(6)}${hd}\n`);
+        }
+      }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 });
+    }
+
+    // ============================================================
+    //  APP-ERWEITERUNG: Werte-Dashboard, Verlauf, Duston-Wahl, Hinweise
+    // ============================================================
+    const WESEN_NAMES = ["White", "Blue", "Red", "Green", "Yellow", "Star"];
+    const WESEN_COL = ["#f4f4f4", "#62b0ee", "#e0483f", "#62d083", "#f3cd55", "#5b5466"];
+    const PUR_MODES = ["AUS", "SLEEP", "LOW", "HIGH"];
+    const HIST_WINDOW_MS = 6 * 3600 * 1000;
+
+    let livePm1 = null, livePm10 = null, livePurMode = null, livePurAuto = null, liveWesen = null;
+    let lastTelemetryTs = 0;
+    let hist = loadHist();
+    let lastHistPush = 0, histPushCount = 0;
+    let dashOpen = false;
+    let currentAdvice = [];
+    let swReg = null, deferredInstall = null, wakeLock = null;
+    let heroKey = "", pickKey = "";
+    const notifState = {};
+    const NOTIF_DEFAULTS = { on: false, co2: true, pm: true, hum: true, temp: true, quiet: true, co2Warn: 1000 };
+    let notifCfg = loadNotifCfg();
+
+    function loadNotifCfg() {
+      try { return { ...NOTIF_DEFAULTS, ...JSON.parse(localStorage.getItem("tinyair_notif") || "{}") }; }
+      catch { return { ...NOTIF_DEFAULTS }; }
+    }
+    function saveNotifCfg() { localStorage.setItem("tinyair_notif", JSON.stringify(notifCfg)); }
+
+    function loadHist() {
+      try {
+        const a = JSON.parse(localStorage.getItem("tinyair_hist2") || "[]");
+        const cut = Date.now() - HIST_WINDOW_MS;
+        return a.filter(p => p && p.ts > cut);
+      } catch { return []; }
+    }
+    function saveHist() {
+      try { localStorage.setItem("tinyair_hist2", JSON.stringify(hist)); } catch {}
+    }
+    function pushHist() {
+      const now = Date.now();
+      if (now - lastHistPush < 30000) return;
+      if (liveCo2 == null && livePm25 == null) return;
+      lastHistPush = now;
+      hist.push({ ts: now, co2: liveCo2, pm25: livePm25, t: liveTemp, h: liveHum });
+      const cut = now - HIST_WINDOW_MS;
+      while (hist.length && hist[0].ts < cut) hist.shift();
+      if (++histPushCount % 10 === 0) saveHist();
+    }
+
+    const isLive = () => Date.now() - lastTelemetryTs < 8000;
+    const num = (v, d = 0) => (typeof v === "number" ? v.toLocaleString("de-DE", { maximumFractionDigits: d }) : "--");
+
+    const METRICS = {
+      co2:  { label: "CO2", unit: "ppm", dec: 0, min: 400, max: 2000, span: 200,
+              cls: v => v > 1400 ? "bad" : v > 1000 ? "warn" : "ok",
+              text: v => v > 1400 ? "Lüften!" : v > 1000 ? "Mäßig" : v < 700 ? "Top" : "Gut" },
+      pm25: { label: "Feinstaub PM2.5", unit: "µg/m³", dec: 0, min: 0, max: 60, span: 10,
+              cls: v => v >= 35 ? "bad" : v > 12 ? "warn" : "ok",
+              text: v => v >= 35 ? "Schlecht" : v > 12 ? "Mäßig" : "Sauber" },
+      t:    { label: "Temperatur", unit: "°C", dec: 1, min: 10, max: 35, span: 2,
+              cls: v => (v < 17 || v > 29) ? "bad" : (v < 20 || v > 26) ? "warn" : "ok",
+              text: v => v < 17 ? "Kalt" : v < 20 ? "Kühl" : v <= 26 ? "Angenehm" : v <= 29 ? "Warm" : "Heiß" },
+      h:    { label: "Luftfeuchte", unit: "%", dec: 0, min: 0, max: 100, span: 10,
+              cls: v => (v < 30 || v > 70) ? "bad" : (v < 40 || v > 60) ? "warn" : "ok",
+              text: v => v < 30 ? "Trocken" : v < 40 ? "Etwas trocken" : v <= 60 ? "Perfekt" : v <= 70 ? "Feucht" : "Zu feucht" },
+      pm1:  { label: "PM1.0", unit: "µg/m³", dec: 0, min: 0, max: 50, span: 10,
+              cls: v => v >= 30 ? "bad" : v > 10 ? "warn" : "ok",
+              text: v => v >= 30 ? "Hoch" : v > 10 ? "Mäßig" : "Gering" },
+      pm10: { label: "PM10", unit: "µg/m³", dec: 0, min: 0, max: 100, span: 20,
+              cls: v => v >= 100 ? "bad" : v > 45 ? "warn" : "ok",
+              text: v => v >= 100 ? "Hoch" : v > 45 ? "Mäßig" : "Gering" }
+    };
+    const METRIC_ORDER = [["co2", true], ["pm25", true], ["t", true], ["h", true], ["pm1", false], ["pm10", false]];
+    const SPARK_KEY = { co2: "co2", pm25: "pm25", t: "t", h: "h" };
+
+    function liveValue(id) {
+      return { co2: liveCo2, pm25: livePm25, t: liveTemp, h: liveHum, pm1: livePm1, pm10: livePm10 }[id];
+    }
+
+    // ---------- Duston als SVG (wie auf dem OLED) ----------
+    function dustonSVG(type, mood) {
+      const body = WESEN_COL[type];
+      const dark = type === 5 ? "#2e2a36" : "rgba(0,0,0,.28)";
+      const st = `stroke="${dark}" stroke-width="2.4" stroke-linejoin="round"`;
+      const ink = type === 5 ? "#f2f2f2" : "#111";
+      let top = "";
+      switch (type) {
+        case 0: top = `<circle cx="50" cy="14" r="8" fill="none" stroke="#bdbdbd" stroke-width="4.5"/>`; break;
+        case 1: top = `<polygon points="24,46 6,28 34,32" fill="${body}" ${st}/><polygon points="54,18 74,6 72,28" fill="${body}" ${st}/>`; break;
+        case 2: top = `<polygon points="27,30 20,4 44,20" fill="${body}" ${st}/><polygon points="73,30 80,4 56,20" fill="${body}" ${st}/>`; break;
+        case 3: top = `<polygon points="25,34 75,34 50,0" fill="${body}" ${st}/>`; break;
+        case 4: top = `<polygon points="24,36 68,28 54,0" fill="${body}" ${st}/>`; break;
+        default:
+          for (let k = 0; k < 7; k++) {
+            const a = Math.PI + k * (Math.PI / 6), a1 = a - 0.3, a2 = a + 0.3;
+            const p = (ang, r) => `${(50 + Math.cos(ang) * r).toFixed(1)},${(46 + Math.sin(ang) * r).toFixed(1)}`;
+            top += `<polygon points="${p(a, 40)} ${p(a1, 26)} ${p(a2, 26)}" fill="${body}" ${st}/>`;
+          }
+      }
+      const tail = `<path d="M40 66 C38 84 30 92 14 94 C42 98 64 86 66 66 Z" fill="${body}" ${st}/>`;
+      const head = `<circle cx="50" cy="46" r="28" fill="${body}" ${st}/>`;
+
+      let eyes;
+      if (mood === 2) {
+        eyes = `<path d="M34 45 H44 M56 45 H66" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>`;
+      } else if (type === 3) {
+        eyes = `<circle cx="50" cy="44" r="11" fill="#fff" stroke="#111" stroke-width="2.5"/><circle cx="52" cy="44" r="5" fill="#111"/>`;
+      } else {
+        eyes = `<circle cx="39" cy="44" r="4" fill="${ink}"/><circle cx="61" cy="44" r="4" fill="${ink}"/>` +
+               (type === 5 ? "" : `<circle cx="40.3" cy="42.7" r="1.2" fill="#fff"/><circle cx="62.3" cy="42.7" r="1.2" fill="#fff"/>`);
+      }
+      let brows = "";
+      if (type === 2) brows = `<path d="M33 36 L45 40 M67 36 L55 40" stroke="#111" stroke-width="3" stroke-linecap="round"/>`;
+      if (type === 4) brows = `<path d="M33 40 L45 36 M67 40 L55 36" stroke="#111" stroke-width="3" stroke-linecap="round"/>`;
+
+      let mouth;
+      if (type === 2 || type === 5) {
+        const h = mood === 0 ? 12 : mood === 1 ? 8 : 5;
+        const fill = type === 5 ? "#f2f2f2" : "#1a1a1a";
+        const tooth = type === 5 ? "#2e2a36" : "#fff";
+        mouth = `<rect x="37" y="56" width="26" height="${h}" rx="2" fill="${fill}"/>` +
+                `<path d="M40 56 v3 M46 56 v3 M52 56 v3 M58 56 v3 M43 ${56 + h} v-3 M49 ${56 + h} v-3 M55 ${56 + h} v-3" stroke="${tooth}" stroke-width="2.4"/>`;
+      } else if (mood === 0) {
+        mouth = `<path d="M40 57 Q50 67 60 57" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`;
+      } else if (mood === 1) {
+        mouth = `<path d="M41 59 H59" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`;
+      } else {
+        mouth = `<path d="M40 63 Q50 54 60 63" stroke="${ink}" stroke-width="2.8" fill="none" stroke-linecap="round"/>`;
+      }
+      const sweat = mood === 2 ? `<path d="M80 40 q4 7 0 10 q-4 -3 0 -10z" fill="#7fc8ff"/>` : "";
+      return `<svg viewBox="-4 -6 108 108" xmlns="http://www.w3.org/2000/svg">${top}${tail}${head}${eyes}${brows}${mouth}${sweat}</svg>`;
+    }
+
+    // ---------- Hinweise (was jetzt zu tun ist) ----------
+    function onTheGo() {
+      return !!(hasGps && safeSpace && safeSpace.radius > 0 && !isInsideSafeSpace(userLat, userLon));
+    }
+
+    function computeAdvice() {
+      const out = [];
+      const away = onTheGo();
+      const active = k => !!(notifState[k] && notifState[k].active);
+
+      if (!away && typeof liveCo2 === "number") {
+        const thr = active("co2") ? notifCfg.co2Warn - 100 : notifCfg.co2Warn;
+        if (liveCo2 >= 1400) {
+          out.push({ key: "co2", level: 2, icon: "💨", title: "Jetzt lüften!",
+            text: `CO2 liegt bei ${num(liveCo2)} ppm. Fenster ganz öffnen und etwa 5 Minuten stoßlüften.` });
+        } else if (liveCo2 >= thr) {
+          out.push({ key: "co2", level: 1, icon: "🌬️", title: "Bald lüften",
+            text: `CO2 liegt bei ${num(liveCo2)} ppm. Ein kurzes Stoßlüften tut gut.` });
+        }
+      }
+      if (typeof livePm25 === "number") {
+        const thr = active("pm") ? 30 : 35;
+        if (livePm25 >= thr) {
+          const running = typeof livePurMode === "number" && livePurMode > 0;
+          out.push({ key: "pm", level: 2, icon: "😷", title: "Feinstaub hoch",
+            text: away ? `Hier liegt PM2.5 bei ${num(livePm25)} µg/m³. Wenn möglich einen Umweg nehmen.`
+                       : `PM2.5 liegt bei ${num(livePm25)} µg/m³. Fenster geschlossen halten${running ? " – der Luftreiniger läuft schon." : " und den Luftreiniger einschalten."}` });
+        }
+      }
+      if (!away && typeof liveHum === "number") {
+        if (liveHum < 30) out.push({ key: "hum", level: 1, icon: "🏜️", title: "Luft sehr trocken",
+          text: `Nur ${num(liveHum)} % Luftfeuchte. Kurz stoßlüften, Wäsche trocknen oder eine Wasserschale aufstellen.` });
+        else if (liveHum > 70) out.push({ key: "hum", level: 1, icon: "💧", title: "Luft sehr feucht",
+          text: `${num(liveHum)} % Luftfeuchte. Bitte lüften, sonst droht Schimmel.` });
+      }
+      if (!away && typeof liveTemp === "number") {
+        if (liveTemp > 28) out.push({ key: "temp", level: 1, icon: "🥵", title: "Ziemlich warm",
+          text: `${num(liveTemp, 1)} °C. Verschatten und nachts quer lüften.` });
+        else if (liveTemp < 17) out.push({ key: "temp", level: 1, icon: "🥶", title: "Recht kühl",
+          text: `${num(liveTemp, 1)} °C. Heizung prüfen oder etwas überziehen.` });
+      }
+      return out;
+    }
+
+    function inQuietHours() {
+      const h = new Date().getHours();
+      return h >= 22 || h < 7;
+    }
+
+    const NOTIF_COOLDOWN = { co2: [45, 12], pm: [30, 30], hum: [180, 180], temp: [180, 180] };   // Minuten [Stufe 1, Stufe 2]
+
+    async function showNote(tag, title, body, silent = false) {
+      try {
+        const reg = swReg || (await navigator.serviceWorker.ready);
+        await reg.showNotification(title, {
+          body, tag, renotify: true, silent,
+          icon: "icon-192.png", badge: "icon-192.png",
+          vibrate: silent ? undefined : [220, 90, 220],
+          data: { url: "./#werte" }
+        });
+      } catch (e) {
+        try { new Notification(title, { body, tag }); } catch {}
+      }
+    }
+
+    function notifReady() {
+      return notifCfg.on && "Notification" in window && Notification.permission === "granted";
+    }
+
+    function maybeNotify(adv) {
+      const now = Date.now();
+      const allowed = notifReady();
+      const quiet = notifCfg.quiet && inQuietHours();
+      const present = new Set(adv.map(a => a.key));
+
+      adv.forEach(a => {
+        const st = notifState[a.key] || (notifState[a.key] = { first: 0, last: 0, level: 0, active: false });
+        if (!st.active) { st.first = now; }
+        st.active = true;
+        if (allowed && !quiet && notifCfg[a.key] && now - st.first >= 45000) {
+          const cd = NOTIF_COOLDOWN[a.key][a.level === 2 ? 1 : 0] * 60000;
+          if (!st.last || now - st.last > cd || a.level > st.level) {
+            showNote("tinyair-" + a.key, `${a.icon} ${a.title}`, a.text);
+            st.last = now;
+          }
+        }
+        st.level = a.level;
+      });
+
+      Object.keys(notifState).forEach(k => {
+        const st = notifState[k];
+        if (st.active && !present.has(k)) {
+          st.active = false;
+          st.level = 0;
+          if (allowed && !quiet && st.last && notifCfg[k] && (k === "co2" || k === "pm")) {
+            showNote("tinyair-" + k, "✅ Luft wieder gut", k === "co2" ? `CO2 ist auf ${num(liveCo2)} ppm gesunken.` : "Der Feinstaub ist wieder im grünen Bereich.", true);
+          }
+          st.last = 0;
+        }
+      });
+    }
+
+    // ---------- Dashboard ----------
+    function buildMetricCards() {
+      const grid = document.getElementById("metricGrid");
+      grid.innerHTML = METRIC_ORDER.map(([id, spark]) => {
+        const M = METRICS[id];
+        return `<div class="m-card" id="c_${id}">
+          <div class="m-top"><span class="m-label">${M.label}</span><span class="m-chip" id="s_${id}">–</span></div>
+          <div class="m-val"><span id="v_${id}">--</span><span class="m-unit">${M.unit}</span></div>
+          <div class="m-bar"><i id="b_${id}"></i></div>
+          ${spark ? `<canvas class="spark" id="sp_${id}"></canvas><div class="spark-lbl">Verlauf</div>` : ""}
+        </div>`;
+      }).join("");
+    }
+
+    function drawSpark(id) {
+      const canvas = document.getElementById("sp_" + id);
+      if (!canvas) return;
+      const M = METRICS[id], key = SPARK_KEY[id];
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const g = canvas.getContext("2d");
+      g.scale(dpr, dpr);
+      g.clearRect(0, 0, w, h);
+      const pts = hist.filter(p => typeof p[key] === "number");
+      if (pts.length < 2) {
+        g.fillStyle = "#9aa0a6"; g.font = "11px sans-serif";
+        g.fillText("sammle Daten …", 2, h / 2 + 4);
+        return;
+      }
+      const t0 = pts[0].ts, t1 = Math.max(Date.now(), pts[pts.length - 1].ts);
+      const span = Math.max(10 * 60000, t1 - t0);
+      let mn = Math.min(...pts.map(p => p[key])), mx = Math.max(...pts.map(p => p[key]));
+      if (mx - mn < M.span) { const mid = (mx + mn) / 2; mn = mid - M.span / 2; mx = mid + M.span / 2; }
+      const X = ts => ((ts - t0) / span) * (w - 2) + 1;
+      const Y = v => h - 3 - ((v - mn) / (mx - mn)) * (h - 8);
+      const last = pts[pts.length - 1][key];
+      const col = { ok: "#1e8e3e", warn: "#f9ab00", bad: "#d93025" }[M.cls(last)];
+      g.beginPath();
+      pts.forEach((p, i) => (i ? g.lineTo(X(p.ts), Y(p[key])) : g.moveTo(X(p.ts), Y(p[key]))));
+      g.strokeStyle = col; g.lineWidth = 2; g.lineJoin = "round"; g.stroke();
+      g.lineTo(X(pts[pts.length - 1].ts), h); g.lineTo(X(pts[0].ts), h); g.closePath();
+      g.globalAlpha = 0.12; g.fillStyle = col; g.fill(); g.globalAlpha = 1;
+      g.beginPath(); g.arc(X(pts[pts.length - 1].ts), Y(last), 3, 0, 6.3); g.fillStyle = col; g.fill();
+    }
+
+    function fanSVG() {
+      return `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="#dadce0" stroke-width="2"/>` +
+        [0, 120, 240].map(a => `<path transform="rotate(${a} 24 24)" d="M24 24 C20 14 24 6 30 8 C32 14 29 20 24 24Z" fill="#5f6368"/>`).join("") +
+        `<circle cx="24" cy="24" r="3.5" fill="#202124"/></svg>`;
+    }
+
+    function ageText(ts) {
+      const s = Math.round((Date.now() - ts) / 1000);
+      if (s < 60) return `vor ${s} Sek.`;
+      const m = Math.round(s / 60);
+      return m < 60 ? `vor ${m} Min.` : `vor ${Math.floor(m / 60)} Std.`;
+    }
+
+    function bleConnected() { return !!(rxChar && bleDevice && bleDevice.gatt && bleDevice.gatt.connected); }
+
+    function refreshConnUi() {
+      const el = document.getElementById("dashConn");
+      const btn = document.getElementById("dashBle");
+      if (!el) return;
+      if (bleConnected() && isLive()) { el.textContent = "live"; el.className = "conn live"; btn.textContent = "🔗 Trennen"; }
+      else if (bleConnected()) { el.textContent = "verbunden"; el.className = "conn live"; btn.textContent = "🔗 Trennen"; }
+      else { el.textContent = lastTelemetryTs ? `getrennt · ${ageText(lastTelemetryTs)}` : "getrennt"; el.className = "conn"; btn.textContent = "🔗 Verbinden"; }
+      const worst = currentAdvice.reduce((m, a) => Math.max(m, a.level), 0);
+      document.getElementById("dashDot").className = "dot " + (!isLive() ? "" : worst === 2 ? "bad" : worst === 1 ? "warn" : "ok");
+    }
+
+    function heroState() {
+      if (!isLive()) {
+        return lastTelemetryTs
+          ? { cls: "", mood: 1, title: "Verbindung unterbrochen", sub: `Letzte Werte ${ageText(lastTelemetryTs)}. Tippe auf „Verbinden“.` }
+          : { cls: "", mood: 1, title: "Noch nicht verbunden", sub: "Tippe auf „Verbinden“, um deinen TinyAir zu koppeln." };
+      }
+      const top = [...currentAdvice].sort((a, b) => b.level - a.level)[0];
+      if (!top) return { cls: "ok", mood: 0, title: "Gute Luft", sub: "Alle Werte sind im grünen Bereich. Nichts zu tun." };
+      return { cls: top.level === 2 ? "bad" : "warn", mood: top.level === 2 ? 2 : 1, title: top.title, sub: top.text };
+    }
+
+    function renderDash() {
+      if (!dashOpen) return;
+      refreshConnUi();
+      const live = isLive();
+      const wType = typeof liveWesen === "number" ? liveWesen : 2;
+
+      const hs = heroState();
+      const key = `${hs.cls}|${hs.mood}|${wType}`;
+      document.getElementById("hero").className = "hero " + hs.cls;
+      document.getElementById("heroTitle").textContent = hs.title;
+      document.getElementById("heroSub").textContent = hs.sub;
+      if (key !== heroKey) { heroKey = key; document.getElementById("heroSvg").innerHTML = dustonSVG(wType, hs.mood); }
+
+      document.getElementById("adviceList").innerHTML = live
+        ? currentAdvice.map(a => `<div class="adv ${a.level === 2 ? "bad" : ""}"><div class="adv-ico">${a.icon}</div><div><div class="adv-title">${a.title}</div><div class="adv-text">${a.text}</div></div></div>`).join("")
+        : "";
+
+      METRIC_ORDER.forEach(([id]) => {
+        const M = METRICS[id], v = liveValue(id), card = document.getElementById("c_" + id);
+        if (typeof v !== "number") { card.className = "m-card"; document.getElementById("v_" + id).textContent = "--"; document.getElementById("s_" + id).textContent = "–"; document.getElementById("b_" + id).style.width = "0"; return; }
+        card.className = `m-card ${M.cls(v)}${live ? "" : " stale"}`;
+        document.getElementById("v_" + id).textContent = num(v, M.dec);
+        document.getElementById("s_" + id).textContent = M.text(v);
+        document.getElementById("b_" + id).style.width = Math.max(2, Math.min(100, ((v - M.min) / (M.max - M.min)) * 100)) + "%";
+        drawSpark(id);
+      });
+
+      const mode = typeof livePurMode === "number" ? livePurMode : -1;
+      const fan = document.getElementById("fan");
+      fan.classList.toggle("spin", mode > 0 && live);
+      fan.style.setProperty("--spd", mode === 3 ? ".6s" : mode === 2 ? "1.2s" : "2.4s");
+      document.getElementById("purMode").textContent = mode >= 0 ? PUR_MODES[mode] : "--";
+      document.getElementById("purSub").textContent = mode >= 0
+        ? `Automatik ${livePurAuto ? "an" : "aus"} · PM2.5 ${num(livePm25)} µg/m³`
+        : "Keine Daten";
+
+      if (pickKey !== String(wType)) {
+        pickKey = String(wType);
+        document.getElementById("wesenPick").innerHTML = WESEN_NAMES.map((n, i) =>
+          `<button data-w="${i}" class="${i === wType ? "sel" : ""}">${dustonSVG(i, 0)}${n}</button>`).join("");
+      }
+      renderNotifUi();
+    }
+
+    function renderNotifUi() {
+      const supported = "Notification" in window && "serviceWorker" in navigator;
+      const perm = supported ? Notification.permission : "unsupported";
+      const st = document.getElementById("nStatus");
+      document.getElementById("nOn").checked = notifCfg.on && perm === "granted";
+      st.textContent = !supported ? "Dieser Browser unterstützt keine Benachrichtigungen (Chrome auf Android oder Desktop empfohlen)."
+        : perm === "denied" ? "Benachrichtigungen sind im Browser blockiert – bitte in den Website-Einstellungen erlauben."
+        : notifCfg.on && perm === "granted" ? "Aktiv. Erinnerungen erscheinen auch bei geschlossenem Display-Dashboard." : "Aus. Einschalten fragt nach der Erlaubnis.";
+      document.getElementById("nCo2").checked = notifCfg.co2;
+      document.getElementById("nPm").checked = notifCfg.pm;
+      document.getElementById("nHum").checked = notifCfg.hum;
+      document.getElementById("nTemp").checked = notifCfg.temp;
+      document.getElementById("nQuiet").checked = notifCfg.quiet;
+      document.getElementById("nCo2Thr").value = String(notifCfg.co2Warn);
+      document.getElementById("nWake").checked = localStorage.getItem("tinyair_wake") === "1";
+    }
+
+    function openDash() {
+      dashOpen = true;
+      document.getElementById("dash").classList.add("open");
+      try { history.replaceState(null, "", "#werte"); } catch {}
+      heroKey = ""; pickKey = "";
+      renderDash();
+    }
+    function closeDash() {
+      dashOpen = false;
+      document.getElementById("dash").classList.remove("open");
+      try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+    }
+
+    function onTelemetry(d) {
+      lastTelemetryTs = Date.now();
+      if (typeof d.p1 === "number") livePm1 = d.p1;
+      if (typeof d.p10 === "number") livePm10 = d.p10;
+      if (typeof d.m === "number") livePurMode = d.m;
+      if (typeof d.a === "number") livePurAuto = d.a;
+      if (typeof d.w === "number") liveWesen = d.w;
+      pushHist();
+      currentAdvice = computeAdvice();
+      maybeNotify(currentAdvice);
+      if (dashOpen) renderDash(); else refreshConnUi();
+    }
+
+    async function setWakeLock(on) {
+      try {
+        if (on) {
+          if (!("wakeLock" in navigator)) throw new Error("nicht unterstützt");
+          wakeLock = await navigator.wakeLock.request("screen");
+        } else if (wakeLock) {
+          await wakeLock.release();
+          wakeLock = null;
+        }
+      } catch (e) {
+        localStorage.setItem("tinyair_wake", "0");
+        document.getElementById("nWake").checked = false;
+        alert("Bildschirm anlassen ist in diesem Browser nicht verfügbar.");
+      }
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") saveHist();
+      else if (localStorage.getItem("tinyair_wake") === "1") setWakeLock(true);
+    });
+
+    function initApp() {
+      buildMetricCards();
+      document.getElementById("fan").innerHTML = fanSVG();
+
+      document.getElementById("dashBtn").onclick = openDash;
+      document.getElementById("dashClose").onclick = closeDash;
+      document.getElementById("dashBle").onclick = handleBleButtonClick;
+
+      document.getElementById("wesenPick").addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-w]");
+        if (!b) return;
+        const n = Number(b.dataset.w);
+        if (!bleConnected()) { alert("Bitte zuerst mit dem TinyAir verbinden."); return; }
+        sendBleLine(`W:${n}\n`);
+        liveWesen = n; pickKey = ""; heroKey = ""; renderDash();
+      });
+
+      document.getElementById("nOn").onchange = async (e) => {
+        if (!("Notification" in window)) { alert("Benachrichtigungen werden hier nicht unterstützt."); e.target.checked = false; return; }
+        if (e.target.checked) {
+          const perm = await Notification.requestPermission();
+          notifCfg.on = perm === "granted";
+        } else {
+          notifCfg.on = false;
+        }
+        saveNotifCfg(); renderNotifUi();
+      };
+      const bind = (id, key) => document.getElementById(id).onchange = (e) => { notifCfg[key] = e.target.checked; saveNotifCfg(); };
+      bind("nCo2", "co2"); bind("nPm", "pm"); bind("nHum", "hum"); bind("nTemp", "temp"); bind("nQuiet", "quiet");
+      document.getElementById("nCo2Thr").onchange = (e) => { notifCfg.co2Warn = Number(e.target.value); saveNotifCfg(); currentAdvice = computeAdvice(); renderDash(); };
+      document.getElementById("nWake").onchange = (e) => {
+        localStorage.setItem("tinyair_wake", e.target.checked ? "1" : "0");
+        setWakeLock(e.target.checked);
+      };
+      document.getElementById("nTest").onclick = async () => {
+        if (!("Notification" in window)) { alert("Benachrichtigungen werden hier nicht unterstützt."); return; }
+        if (Notification.permission !== "granted") {
+          const perm = await Notification.requestPermission();
+          if (perm !== "granted") { renderNotifUi(); return; }
+          notifCfg.on = true; saveNotifCfg();
+        }
+        showNote("tinyair-test", "🌬️ Test: Jetzt lüften!", "So sieht eine Erinnerung von deinem TinyAir aus.");
+        renderNotifUi();
+      };
+
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstall = e;
+        document.getElementById("installBtn").style.display = "inline-block";
+      });
+      document.getElementById("installBtn").onclick = async () => {
+        if (!deferredInstall) return;
+        deferredInstall.prompt();
+        await deferredInstall.userChoice;
+        deferredInstall = null;
+        document.getElementById("installBtn").style.display = "none";
+      };
+      window.addEventListener("appinstalled", () => { document.getElementById("installBtn").style.display = "none"; });
+
+      if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+        navigator.serviceWorker.register("sw.js").then(r => { swReg = r; }).catch(e => console.warn("SW:", e));
+      }
+      if (localStorage.getItem("tinyair_wake") === "1") setWakeLock(true);
+
+      setInterval(() => {
+        currentAdvice = isLive() ? computeAdvice() : [];
+        if (dashOpen) renderDash(); else refreshConnUi();
+      }, 4000);
+      window.addEventListener("resize", () => { if (dashOpen) renderDash(); });
+      window.addEventListener("hashchange", () => { if (location.hash === "#werte") openDash(); });
+      if (location.hash === "#werte") openDash();
+    }
+
+    document.getElementById("bleBtn").onclick = handleBleButtonClick;
+
+    document.getElementById("incognitoBtn").onclick = () => {
+      incognitoMode = !incognitoMode;
+      localStorage.setItem("tinyair_incognito", incognitoMode ? "1" : "0");
+      updatePrivacyUi();
+    };
+
+    document.getElementById("aqiLayerBtn").onclick = () => {
+      if (!getWaqiToken()) {
+        alert("Hinterlege zuerst im ⚙️ Setup deinen kostenlosen WAQI API-Token (aqicn.org/data-platform/token), um die weltweite Luftqualitäts-Basiskarte einzublenden.");
+        return;
+      }
+      aqiLayerEnabled = !aqiLayerEnabled;
+      localStorage.setItem("tinyair_aqi_on", aqiLayerEnabled ? "1" : "0");
+      updateAqiBaseLayer();
+    };
+
+    document.getElementById("searchBtn").onclick = searchPlaces;
+    document.getElementById("searchInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") searchPlaces();
+    });
+    document.getElementById("locateBtn").onclick = () => { if (map) map.setView([userLat, userLon], 16); };
+    document.getElementById("legendBtn").onclick = () => {
+      alert(
+        "Farblegende (24h-Messwerte):\n\n" +
+        "🟢 Grün: PM2.5 ≤ 12 µg/m³ & CO2 ≤ 1000 ppm\n" +
+        "🟡 Gelb: PM2.5 13–34 µg/m³ oder CO2 1001–1400 ppm\n" +
+        "🔴 Rot (Hotspot): PM2.5 ≥ 35 µg/m³ oder CO2 > 1400 ppm\n" +
+        "⚫ Gestrichelter Rand: Privater Messpunkt (Inkognito / Safe Space)\n\n" +
+        "Alle Werte verschwinden automatisch nach 24 Stunden."
+      );
+    };
+    document.getElementById("profileBtn").onclick = () => {
+      travelMode = travelMode === "foot" ? "bike" : "foot";
+      document.getElementById("profileBtn").textContent = travelMode === "foot" ? "🚶 Zu Fuß" : "🚲 Fahrrad";
+      if (currentDestination) planRoute(currentDestination, true);
+    };
+    document.getElementById("resendBtn").onclick = () => {
+      if (currentDestination && activeRouteCoords.length) sendRouteToEsp(currentDestination.name, activeRouteCoords);
+    };
+    document.getElementById("clearRouteBtn").onclick = () => {
+      currentDestination = null;
+      activeRouteCoords = [];
+      if (routeLayer) routeLayer.clearLayers();
+      document.getElementById("routeBar").style.display = "none";
+      document.getElementById("warnBanner").style.display = "none";
+    };
+
+    const modal = document.getElementById("setupModal");
+    document.getElementById("fetchGoveeBtn").onclick = fetchGoveeDevicesFromApi;
+
+    document.getElementById("setSafeHereBtn").onclick = () => {
+      tempSafeCoords = { lat: userLat, lon: userLon };
+      const r = Number(document.getElementById("safeRadiusInput").value) || 250;
+      document.getElementById("safeRadiusInput").value = String(r);
+      document.getElementById("safeSpaceInfo").textContent =
+        `Markiert: ${userLat.toFixed(5)}, ${userLon.toFixed(5)} (Radius: ${r} m)`;
+    };
+
+    document.getElementById("setupBtn").onclick = () => {
+      tempSafeCoords = safeSpace ? { lat: safeSpace.lat, lon: safeSpace.lon } : null;
+      const radSel = document.getElementById("safeRadiusInput");
+      if (safeSpace && safeSpace.radius > 0) {
+        radSel.value = String(safeSpace.radius);
+        document.getElementById("safeSpaceInfo").textContent =
+          `Aktiv: ${safeSpace.lat.toFixed(5)}, ${safeSpace.lon.toFixed(5)} (Radius: ${safeSpace.radius} m)`;
+      } else {
+        radSel.value = "0";
+        document.getElementById("safeSpaceInfo").textContent = "Kein Safe Space aktiv.";
+      }
+
+      document.getElementById("waqiInput").value = getWaqiToken();
+
+      const gState = loadSavedGoveeState();
+      document.getElementById("goveeKeyInput").value = gState.key;
+      loadedGoveeDevices = gState.devs;
+      document.getElementById("goveeStatus").textContent = loadedGoveeDevices.length
+        ? `${loadedGoveeDevices.filter(d => d.selected).length} Luftreiniger aktiv ausgewählt:`
+        : "";
+      renderGoveeDeviceList();
+
+      const cfg = getSavedFirebaseConfig();
+      document.getElementById("fbInput").value = cfg ? JSON.stringify(cfg, null, 2) : "";
+      document.getElementById("orsInput").value = getOrsKey();
+      modal.style.display = "flex";
+    };
+
+    document.getElementById("closeModalBtn").onclick = () => { modal.style.display = "none"; };
+
+    document.getElementById("saveModalBtn").onclick = async () => {
+      const rad = Number(document.getElementById("safeRadiusInput").value) || 0;
+      if (rad > 0 && tempSafeCoords) {
+        safeSpace = { lat: tempSafeCoords.lat, lon: tempSafeCoords.lon, radius: rad };
+        localStorage.setItem("tinyair_safespace", JSON.stringify(safeSpace));
+      } else {
+        safeSpace = null;
+        localStorage.removeItem("tinyair_safespace");
+      }
+      renderSafeSpaceCircle();
+      updatePrivacyUi();
+
+      const waqiVal = document.getElementById("waqiInput").value.trim();
+      localStorage.setItem("tinyair_waqi_token", waqiVal);
+      if (waqiVal && !aqiLayerEnabled) {
+        aqiLayerEnabled = true;
+        localStorage.setItem("tinyair_aqi_on", "1");
+      }
+      updateAqiBaseLayer();
+
+      const gKey = document.getElementById("goveeKeyInput").value.trim();
+      const fbRaw = document.getElementById("fbInput").value.trim();
+      const orsRaw = document.getElementById("orsInput").value.trim();
+
+      if (fbRaw) {
+        try {
+          JSON.parse(fbRaw);
+          localStorage.setItem("tinyair_fb_cfg", fbRaw);
+        } catch {
+          alert("Bitte gültiges JSON für Firebase eingeben.");
+          return;
+        }
+      }
+      localStorage.setItem("tinyair_ors_key", orsRaw);
+      localStorage.setItem("tinyair_govee_key", gKey);
+      localStorage.setItem("tinyair_govee_devs", JSON.stringify(loadedGoveeDevices));
+
+      modal.style.display = "none";
+
+      if (rxChar) {
+        await syncGoveeConfigToEsp();
+      } else if (gKey) {
+        alert("Gespeichert! Sobald du deinen ESP32 verbindest, werden deine Luftreiniger automatisch übertragen.");
+      }
+    };
+
+    initMap();
+    initCloud();
+    initApp();
+    updatePrivacyUi();
+    tryAutoConnectKnownDevice();
+  </script>
+</body>
+</html>
